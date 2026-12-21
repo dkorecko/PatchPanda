@@ -79,16 +79,16 @@ else
                     {
                         <div class="alert alert-warning mb-2 mt-2"><b>Security Analysis:</b> @version.SecurityAnalysis</div>
                     }
-                    @if (!string.IsNullOrWhiteSpace(version.AISummary))
+                    @if (version.Ignored)
                     {
-                        <div class="alert alert-info mb-2 mt-2"><b>AI Summary:</b> @version.AISummary</div>
                         <details>
-                            <summary>Full release notes</summary>
-                            <div>@(version.Body.ToMarkupString())</div>
+                            <summary>Release notes</summary>
+                            @ReleaseNotes(version)
                         </details>
-                    } else
+                    }
+                    else
                     {
-                        <div>@(version.Body.ToMarkupString())</div>
+                        @ReleaseNotes(version)
                     }
                 </li>
             }
@@ -180,8 +180,8 @@ else
         {
             if (_updateService.IsUpdateAvailable(app))
             {
-                _selectedVersion ??= app.NewerVersions.First();
-                _updatePlan = await _updateService.Update(app, true, _selectedVersion);
+                _selectedVersion ??= app.GetNewestAvailableVersion();
+                _updatePlan = _selectedVersion is null ? null : await _updateService.Update(app, true, _selectedVersion);
             }
         }
         _app = app;
@@ -272,7 +272,28 @@ else
 
         version.Ignored = !version.Ignored;
         await db.AppVersions.Where(x => x.Id == version.Id).ExecuteUpdateAsync(x => x.SetProperty(setter => setter.Ignored, version.Ignored));
+
+        if (version.Ignored && _selectedVersion?.Id == version.Id && _app is not null && _updateService.IsUpdateAvailable(_app))
+        {
+            _selectedVersion = _app.GetNewestAvailableVersion();
+            _updatePlan = _selectedVersion is null ? null : await _updateService.Update(_app, true, _selectedVersion);
+        }
     }
+
+    private static RenderFragment ReleaseNotes(AppVersion version) => @<text>
+        @if (!string.IsNullOrWhiteSpace(version.AISummary))
+        {
+            <div class="alert alert-info mb-2 mt-2"><b>AI Summary:</b> @version.AISummary</div>
+            <details>
+                <summary>Full release notes</summary>
+                <div>@(version.Body.ToMarkupString())</div>
+            </details>
+        }
+        else
+        {
+            <div>@(version.Body.ToMarkupString())</div>
+        }
+    </text>;
 
     private void DisposeTimer() 
     {

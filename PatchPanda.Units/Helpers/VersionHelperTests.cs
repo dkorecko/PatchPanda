@@ -77,4 +77,142 @@ public class VersionHelperTests
         Assert.True("v1.2.3.4".IsNewerThan("v1.2.3.3"));
         Assert.False("v1.2.3.4".IsNewerThan("v1.2.4.0"));
     }
+
+    private static readonly TimeSpan PublishedBeforeTolerance = TimeSpan.FromHours(24);
+
+    private static (string? TagName, DateTimeOffset PublishedAt) ReleasePublished(
+        string tagName,
+        string publishedAt
+    ) => (tagName, DateTimeOffset.Parse(publishedAt));
+
+    [Fact]
+    public void GetTagsPublishedBeforeCurrentVersion_FindsTagsFromOlderVersioningScheme()
+    {
+        var releases = new[]
+        {
+            ReleasePublished("v1.0.8", "2026-12-20T08:00:00Z"),
+            ReleasePublished("v1.0.7", "2026-12-18T08:00:00Z"),
+            ReleasePublished("v1.0.0", "2026-12-08T08:00:00Z"),
+            ReleasePublished("v2026.9.24", "2026-09-24T08:00:00Z"),
+            ReleasePublished("v2026.9.21", "2026-09-21T08:00:00Z"),
+        };
+
+        var olderTags = VersionHelper.GetTagsPublishedBeforeCurrentVersion(
+            releases,
+            "v1.0.7",
+            PublishedBeforeTolerance,
+            TestData.REGEX
+        );
+
+        Assert.Contains("v2026.9.24", olderTags);
+        Assert.Contains("v2026.9.21", olderTags);
+        Assert.DoesNotContain("v1.0.8", olderTags);
+        Assert.DoesNotContain("v1.0.7", olderTags);
+    }
+
+    [Fact]
+    public void GetTagsPublishedBeforeCurrentVersion_ReturnsEmpty_WhenCurrentReleaseIsMissing()
+    {
+        var releases = new[]
+        {
+            ReleasePublished("v1.0.8", "2026-12-20T08:00:00Z"),
+            ReleasePublished("v2026.9.24", "2026-09-24T08:00:00Z"),
+        };
+
+        var olderTags = VersionHelper.GetTagsPublishedBeforeCurrentVersion(
+            releases,
+            "v1.0.7",
+            PublishedBeforeTolerance,
+            TestData.REGEX
+        );
+
+        Assert.Empty(olderTags);
+    }
+
+    [Fact]
+    public void GetTagsPublishedBeforeCurrentVersion_KeepsReleasesPublishedWithinTolerance()
+    {
+        var releases = new[]
+        {
+            ReleasePublished("v2.0.0", "2026-12-18T06:00:00Z"),
+            ReleasePublished("v1.9.5", "2026-12-18T08:00:00Z"),
+        };
+
+        var olderTags = VersionHelper.GetTagsPublishedBeforeCurrentVersion(
+            releases,
+            "v1.9.5",
+            PublishedBeforeTolerance,
+            TestData.REGEX
+        );
+
+        Assert.Empty(olderTags);
+    }
+
+    [Fact]
+    public void GetTagsPublishedBeforeCurrentVersion_MatchesCurrentReleaseWithoutVPrefix()
+    {
+        var releases = new[]
+        {
+            ReleasePublished("v1.0.7", "2026-12-18T08:00:00Z"),
+            ReleasePublished("v2026.9.24", "2026-09-24T08:00:00Z"),
+        };
+
+        var olderTags = VersionHelper.GetTagsPublishedBeforeCurrentVersion(
+            releases,
+            "1.0.7",
+            PublishedBeforeTolerance,
+            VersionHelper.BuildRegexFromVersion("1.0.7")
+        );
+
+        Assert.Equal(["v2026.9.24"], olderTags);
+    }
+
+    [Fact]
+    public void GetTagsPublishedBeforeCurrentVersion_UsesEarliestReleaseOfCurrentVersion()
+    {
+        var releases = new[]
+        {
+            ReleasePublished("1.0.7", "2026-12-18T08:00:00Z"),
+            ReleasePublished("v1.0.7", "2026-11-01T08:00:00Z"),
+            ReleasePublished("v2026.10.30", "2026-10-30T08:00:00Z"),
+            ReleasePublished("v2026.11.15", "2026-11-15T08:00:00Z"),
+        };
+
+        var olderTags = VersionHelper.GetTagsPublishedBeforeCurrentVersion(
+            releases,
+            "v1.0.7",
+            PublishedBeforeTolerance,
+            TestData.REGEX
+        );
+
+        Assert.Equal(["v2026.10.30"], olderTags);
+    }
+
+    [Fact]
+    public void IsSameVersionAs_HandlesNumbersBeyondInt32()
+    {
+        Assert.False("backup-20261218080000.1.0".IsSameVersionAs("v1.0.7"));
+        Assert.True("v20261218080000.1.0".IsSameVersionAs("20261218080000.1.0"));
+        Assert.True("v1.02.0".IsSameVersionAs("v1.2.0"));
+    }
+
+    [Fact]
+    public void GetTagsPublishedBeforeCurrentVersion_IgnoresUnrelatedTagsWithLargeNumbers()
+    {
+        var releases = new[]
+        {
+            ReleasePublished("v1.0.7", "2026-12-18T08:00:00Z"),
+            ReleasePublished("backup-20261218080000.1.0", "2026-12-18T09:00:00Z"),
+            ReleasePublished("v2026.9.24", "2026-09-24T08:00:00Z"),
+        };
+
+        var olderTags = VersionHelper.GetTagsPublishedBeforeCurrentVersion(
+            releases,
+            "v1.0.7",
+            PublishedBeforeTolerance,
+            TestData.REGEX
+        );
+
+        Assert.Equal(["v2026.9.24"], olderTags);
+    }
 }

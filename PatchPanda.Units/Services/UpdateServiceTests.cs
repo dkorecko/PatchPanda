@@ -639,4 +639,72 @@ public class UpdateServiceTests
             "Could not determine which part of current version"
         );
     }
+
+    [Fact]
+    public async Task CheckAllForUpdates_IgnoresVersionsRemovedDuringDiscovery()
+    {
+        var stack = Helper.GetTestStack("v1.0.7", "v1.0.8", "owner/repo:v1.0.7");
+        var app = stack.Apps[0];
+        app.GitHubRepo = new("owner", "repo");
+        app.NewerVersions.Add(Helper.GetTestAppVersion("v2026.9.24"));
+        app.NewerVersions.ForEach(x => x.DateDiscovered = DateTime.Now.AddDays(-7));
+
+        _fileService.Setup(x => x.Exists(It.IsAny<string>())).Returns(true);
+        _fileService
+            .Setup(x => x.ReadAllText(It.IsAny<string>()))
+            .Returns(
+                """
+                version: '3'
+                services:
+                  testapp:
+                    image: owner/repo:v1.0.7
+                """
+            );
+
+        var dbContextFactory = Helper.CreateInMemoryFactory();
+
+        await using (var db = await dbContextFactory.CreateDbContextAsync())
+        {
+            db.Stacks.Add(stack);
+            db.AppSettings.Add(
+                new() { Key = Constants.SettingsKeys.AUTO_UPDATE_ENABLED, Value = "true" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        _versionService
+            .Setup(x => x.GetNewerVersions(It.IsAny<Container>(), It.IsAny<Container[]>()))
+            .Returns(async () =>
+            {
+                await using var db = await dbContextFactory.CreateDbContextAsync();
+                db.AppVersions.RemoveRange(db.AppVersions.Where(x => x.VersionNumber == "v2026.9.24"));
+                await db.SaveChangesAsync();
+                return [];
+            });
+
+        List<AppVersion>? notifiedVersions = null;
+        _notificationService
+            .Setup(x =>
+                x.SendNewVersion(
+                    It.IsAny<Container>(),
+                    It.IsAny<List<Container>>(),
+                    It.IsAny<List<AppVersion>>()
+                )
+            )
+            .Callback<Container, List<Container>, List<AppVersion>>(
+                (_, _, versions) => notifiedVersions = versions
+            )
+            .ReturnsAsync(true);
+
+        await CreateUpdateService(dbContextFactory).CheckAllForUpdates();
+
+        Assert.NotNull(notifiedVersions);
+        Assert.Equal(["v1.0.8"], notifiedVersions.Select(x => x.VersionNumber));
+
+        var queuedUpdate = Assert.Single(_jobRegistry.GetSnapshot().OfType<PendingUpdateJob>());
+        Assert.Equal("v1.0.8", queuedUpdate.TargetVersionNumber);
+
+        await using var dbCheck = await dbContextFactory.CreateDbContextAsync();
+        Assert.True((await dbCheck.AppVersions.SingleAsync()).Notified);
+    }
 }

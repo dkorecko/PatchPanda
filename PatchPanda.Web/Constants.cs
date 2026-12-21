@@ -45,5 +45,6 @@ public static class Constants
         public const int MINIMUM_UPDATE_STEPS = 3;
         public const int PORTAINER_HTTP_TIMEOUT_SECONDS = 60;
         public const int UPDATE_JOB_TIMEOUT_SECONDS = 300;
+        public const int PUBLISHED_BEFORE_CURRENT_TOLERANCE_HOURS = 24;
     }
 }

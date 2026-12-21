@@ -129,12 +129,17 @@ public class UpdateService
                         [.. otherApps]
                     );
 
+                    db.ChangeTracker.Clear();
+
                     if (newerVersions.Any() || mainApp.NewerVersions.Any(x => !x.Notified))
                     {
                         var container = await db
                             .Containers.Include(x => x.NewerVersions)
                             .FirstAsync(x => x.Id == mainApp.Id, cancellationToken);
                         var toNotify = container.NewerVersions.Where(x => !x.Notified).ToList();
+
+                        if (toNotify.Count == 0)
+                            continue;
 
                         var result = await _notificationService.SendNewVersion(
                             mainApp,
