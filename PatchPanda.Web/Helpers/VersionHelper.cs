@@ -104,6 +104,38 @@ public static class VersionHelper
         return currentVersion.Replace(currentSegment, updatedSegment);
     }
 
+    public static HashSet<string> GetTagsPublishedBeforeCurrentVersion(
+        IEnumerable<(string? TagName, DateTimeOffset PublishedAt)> releases,
+        string currentVersion,
+        TimeSpan tolerance,
+        params string?[] versionRegexes
+    )
+    {
+        var taggedReleases = releases.Where(x => !string.IsNullOrWhiteSpace(x.TagName)).ToList();
+        var currentVersionSegment = ExtractVersionSegment(currentVersion, versionRegexes);
+
+        var currentReleaseDates = taggedReleases
+            .Where(x =>
+                x.TagName!.IsSameVersionAs(currentVersion)
+                || (
+                    currentVersionSegment is not null
+                    && ExtractVersionSegment(x.TagName!, versionRegexes) == currentVersionSegment
+                )
+            )
+            .Select(x => x.PublishedAt)
+            .ToList();
+
+        if (currentReleaseDates.Count == 0)
+            return [];
+
+        var publishedBeforeCutoff = currentReleaseDates.Min() - tolerance;
+
+        return taggedReleases
+            .Where(x => x.PublishedAt < publishedBeforeCutoff)
+            .Select(x => x.TagName!)
+            .ToHashSet();
+    }
+
     public static bool IsSameVersionAs(this string version1, string version2)
     {
         string cleanedVersion1 = version1.TrimStart('v');

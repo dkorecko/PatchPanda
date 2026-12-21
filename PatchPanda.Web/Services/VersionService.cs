@@ -105,6 +105,14 @@ public class VersionService : IVersionService
             || (x.Name is not null && Regex.IsMatch(x.Name, app.GitHubVersionRegex))
         );
 
+        var tagsPublishedBeforeCurrentVersion = VersionHelper.GetTagsPublishedBeforeCurrentVersion(
+            allReleases.Select(x => ((string?)x.TagName, x.PublishedAt ?? x.CreatedAt)),
+            app.Version,
+            TimeSpan.FromHours(Constants.Limits.PUBLISHED_BEFORE_CURRENT_TOLERANCE_HOURS),
+            app.Regex,
+            app.GitHubVersionRegex
+        );
+
         using var db = _dbContextFactory.CreateDbContext();
 
         List<Container> allApps = [app, .. otherApps];
@@ -127,7 +135,11 @@ public class VersionService : IVersionService
         }
 
         var newerVersions = validReleases
-            .Where(x => x.TagName is not null && x.TagName.IsNewerThan(app.Version))
+            .Where(x =>
+                x.TagName is not null
+                && x.TagName.IsNewerThan(app.Version)
+                && !tagsPublishedBeforeCurrentVersion.Contains(x.TagName)
+            )
             .Select(x => new AppVersion()
             {
                 Body = x.Body,
@@ -142,6 +154,24 @@ public class VersionService : IVersionService
             .AppVersions.Include(x => x.Applications)
             .Where(av => av.Applications.Any(a => a.Id == app.Id))
             .ToListAsync();
+
+        var queuedVersionsPublishedBeforeCurrent = appNewerVersions
+            .Where(av => tagsPublishedBeforeCurrentVersion.Contains(av.VersionNumber))
+            .ToList();
+
+        if (queuedVersionsPublishedBeforeCurrent.Count != 0)
+        {
+            db.AppVersions.RemoveRange(queuedVersionsPublishedBeforeCurrent);
+
+            _logger.LogInformation(
+                "Removed {Count} queued versions of {RepoOwner}/{RepoName} that are numbered above {Version} but were published before it: {Versions}",
+                queuedVersionsPublishedBeforeCurrent.Count,
+                repo.Item1,
+                repo.Item2,
+                app.Version,
+                string.Join(", ", queuedVersionsPublishedBeforeCurrent.Select(x => x.VersionNumber))
+            );
+        }
 
         var notSeenNewVersions = newerVersions
             .Where(nv => !appNewerVersions.Any(av => av.VersionNumber == nv.VersionNumber))
