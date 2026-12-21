@@ -149,9 +149,7 @@ public static class VersionHelper
 
         for (int i = 0; i < numbers1.Count; i++)
         {
-            int num1 = int.Parse(numbers1[i].Value);
-            int num2 = int.Parse(numbers2[i].Value);
-            if (num1 != num2)
+            if (numbers1[i].Value.TrimStart('0') != numbers2[i].Value.TrimStart('0'))
                 return false;
         }
 

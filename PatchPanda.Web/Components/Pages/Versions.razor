@@ -181,9 +181,7 @@ else
             if (_updateService.IsUpdateAvailable(app))
             {
                 _selectedVersion ??= app.GetNewestAvailableVersion();
-
-                if (_selectedVersion is not null)
-                    _updatePlan = await _updateService.Update(app, true, _selectedVersion);
+                _updatePlan = _selectedVersion is null ? null : await _updateService.Update(app, true, _selectedVersion);
             }
         }
         _app = app;

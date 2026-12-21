@@ -161,7 +161,13 @@ public class VersionService : IVersionService
 
         if (queuedVersionsPublishedBeforeCurrent.Count != 0)
         {
-            db.AppVersions.RemoveRange(queuedVersionsPublishedBeforeCurrent);
+            foreach (var queuedVersion in queuedVersionsPublishedBeforeCurrent)
+            {
+                queuedVersion.Applications.RemoveAll(a => targetApps.Any(t => t.Id == a.Id));
+
+                if (queuedVersion.Applications.Count == 0)
+                    db.AppVersions.Remove(queuedVersion);
+            }
 
             _logger.LogInformation(
                 "Removed {Count} queued versions of {RepoOwner}/{RepoName} that are numbered above {Version} but were published before it: {Versions}",

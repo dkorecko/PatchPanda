@@ -187,4 +187,32 @@ public class VersionHelperTests
 
         Assert.Equal(["v2026.10.30"], olderTags);
     }
+
+    [Fact]
+    public void IsSameVersionAs_HandlesNumbersBeyondInt32()
+    {
+        Assert.False("backup-20261218080000.1.0".IsSameVersionAs("v1.0.7"));
+        Assert.True("v20261218080000.1.0".IsSameVersionAs("20261218080000.1.0"));
+        Assert.True("v1.02.0".IsSameVersionAs("v1.2.0"));
+    }
+
+    [Fact]
+    public void GetTagsPublishedBeforeCurrentVersion_IgnoresUnrelatedTagsWithLargeNumbers()
+    {
+        var releases = new[]
+        {
+            ReleasePublished("v1.0.7", "2026-12-18T08:00:00Z"),
+            ReleasePublished("backup-20261218080000.1.0", "2026-12-18T09:00:00Z"),
+            ReleasePublished("v2026.9.24", "2026-09-24T08:00:00Z"),
+        };
+
+        var olderTags = VersionHelper.GetTagsPublishedBeforeCurrentVersion(
+            releases,
+            "v1.0.7",
+            PublishedBeforeTolerance,
+            TestData.REGEX
+        );
+
+        Assert.Equal(["v2026.9.24"], olderTags);
+    }
 }
